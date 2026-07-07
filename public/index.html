@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calendario Pips · FX Finance VIP</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #000000; }
+  body {
+    min-height: 100vh;
+    font-family: -apple-system, 'SF Pro Display', 'Inter', 'Segoe UI', sans-serif;
+    color: #e4e4e7;
+  }
+  #app-root {
+    background: #000000;
+    min-height: 100vh;
+    padding: 20px 14px 32px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .wrap { width: 100%; max-width: 420px; }
+  .row-between { display: flex; align-items: center; justify-content: space-between; }
+  .topbar-title { font-size: 22px; font-weight: 700; color: #fff; letter-spacing: -0.5px; }
+  .save-status { font-size: 10px; color: #444; font-weight: 500; margin-left: 8px; }
+  .save-status.error { color: #f0564d; }
+  .toggle-group { display: flex; gap: 3px; background: #1a1a1a; border-radius: 8px; padding: 3px; }
+  .toggle-btn {
+    padding: 5px 14px; border-radius: 6px; border: none; cursor: pointer;
+    font-size: 12px; font-weight: 600; background: transparent; color: #666;
+    font-family: inherit;
+  }
+  .toggle-btn.active { background: #333; color: #fff; }
+  .month-nav { display: flex; align-items: center; justify-content: space-between; margin: 12px 0 16px; }
+  .nav-btn { background: none; border: none; color: #666; font-size: 24px; cursor: pointer; padding: 2px 10px; font-family: inherit; }
+  .month-label { font-size: 18px; font-weight: 600; color: #fff; }
+  .card { width: 100%; background: #0d0f0e; border-radius: 14px; margin-bottom: 14px; }
+  .goal-card { padding: 14px 18px; }
+  .goal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .goal-label { font-size: 13px; color: #777; font-weight: 500; }
+  .edit-goal-btn { background: none; border: none; color: #555; cursor: pointer; font-size: 13px; }
+  .goal-input-row { display: flex; gap: 4px; align-items: center; }
+  .goal-input {
+    width: 80px; background: #1a1a1a; border: 1px solid #333; border-radius: 6px;
+    color: #fff; padding: 4px 8px; font-size: 13px; text-align: right; font-family: inherit;
+  }
+  .goal-ok-btn {
+    background: #34d17f; border: none; color: #000; border-radius: 6px;
+    padding: 4px 10px; font-size: 11px; cursor: pointer; font-weight: 700; font-family: inherit;
+  }
+  .goal-total-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .goal-total { font-size: 22px; font-weight: 700; }
+  .goal-of { font-size: 13px; color: #555; }
+  .progress-track { height: 5px; background: #1a1a1a; border-radius: 3px; overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 3px; transition: width 0.4s ease; }
+  .crushed-banner {
+    margin-top: 10px; display: flex; align-items: center; gap: 8px;
+    background: rgba(212,168,70,0.08); border-radius: 10px; padding: 8px 14px;
+  }
+  .crushed-emoji { font-size: 20px; }
+  .crushed-title { font-size: 14px; font-weight: 700; color: #d4a846; }
+  .crushed-sub { font-size: 11px; color: #777; }
+  .calendar-card { padding: 12px 10px 10px; }
+  .day-headers { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin-bottom: 8px; }
+  .day-header { text-align: center; font-size: 11px; color: #666; font-weight: 600; letter-spacing: 0.3px; }
+  .day-header.weekend { color: #3a3a3a; }
+  .cells-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; transition: opacity 0.2s; }
+  .cell {
+    aspect-ratio: 1; border-radius: 8px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 1px; border: 1px solid transparent;
+    transition: background 0.2s; cursor: pointer;
+  }
+  .cell.weekend, .cell.empty { cursor: default; }
+  .cell-day { font-size: 14px; font-weight: 600; line-height: 1.1; }
+  .cell-value { font-size: 12px; font-weight: 700; line-height: 1.1; }
+  .cell-plus { font-size: 13px; color: #1e1e1e; line-height: 1; }
+  .cell-input {
+    width: 80%; background: transparent; border: none; border-bottom: 1px solid #34d17f;
+    color: #fff; font-size: 12px; text-align: center; outline: none; padding: 0;
+    font-weight: 700; font-family: inherit;
+  }
+  .stats-section { width: 100%; margin-bottom: 14px; }
+  .stats-title {
+    font-size: 11px; color: #444; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 2px; margin-bottom: 8px; padding-left: 4px;
+  }
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .stats-grid + .stats-grid { margin-top: 6px; }
+  .stat-box { background: #0d0f0e; border-radius: 12px; padding: 14px 6px; text-align: center; }
+  .stat-box.small { padding: 12px 6px; }
+  .stat-value { font-size: 18px; font-weight: 800; margin-bottom: 3px; }
+  .stat-value.small { font-size: 16px; }
+  .stat-label { font-size: 11px; color: #555; font-weight: 500; }
+  .stat-label.small { font-size: 10px; }
+  .hint { font-size: 11px; color: #333; text-align: center; max-width: 320px; line-height: 1.6; }
+  .hint-accent { color: #34d17f; }
+  .footer-tag { font-size: 10px; color: #222; text-align: center; margin-top: 4px; letter-spacing: 1px; }
+</style>
+</head>
+<body>
+<div id="app-root"></div>
+
+<script>
+(function() {
+  const MONTHS_IT = ["Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno","Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre"];
+  const DAYS_HEADER = ["Dom","Lun","Mar","Mer","Gio","Ven","Sab"];
+  const GREEN_TEXT = "#34d17f";
+  const RED_TEXT = "#f0564d";
+  const GOLD = "#d4a846";
+  const API_URL = "/api/pips-data";
+
+  const today = new Date();
+  let state = {
+    month: today.getMonth(),
+    year: today.getFullYear(),
+    pipsData: {},
+    editingKey: null,
+    inputVal: "",
+    viewMode: "edit",
+    monthlyGoal: 10000,
+    editingGoal: false,
+    goalInput: "10000",
+    loaded: false,
+    saveStatus: "idle",
+  };
+
+  const root = document.getElementById("app-root");
+
+  function getDaysInMonth(y, m) { return new Date(y, m + 1, 0).getDate(); }
+  function dayKey(y, m, d) { return `${y}-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`; }
+  function isWeekend(y, m, d) { const wd = new Date(y, m, d).getDay(); return wd === 0 || wd === 6; }
+  function monthStorageKey(y, m) { return `pips-month:${y}-${String(m+1).padStart(2,"0")}`; }
+
+  // --- API helpers: talk to the Netlify Function backed by Netlify Blobs ---
+  async function apiGet(key) {
+    const res = await fetch(`${API_URL}?key=${encodeURIComponent(key)}`);
+    if (!res.ok) throw new Error("API GET failed");
+    const data = await res.json();
+    return data.value; // string or null
+  }
+  async function apiSet(key, value) {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key, value }),
+    });
+    if (!res.ok) throw new Error("API POST failed");
+    return true;
+  }
+
+  async function loadGoal() {
+    try {
+      const value = await apiGet("settings");
+      if (value) {
+        const parsed = JSON.parse(value);
+        if (parsed.monthlyGoal) {
+          state.monthlyGoal = parsed.monthlyGoal;
+          state.goalInput = String(parsed.monthlyGoal);
+        }
+      }
+    } catch (e) { /* no settings yet, keep default */ }
+  }
+
+  async function loadMonthData() {
+    state.loaded = false;
+    render();
+    const k = monthStorageKey(state.year, state.month);
+    try {
+      const value = await apiGet(k);
+      state.pipsData = value ? JSON.parse(value) : {};
+    } catch (e) {
+      state.pipsData = {};
+    }
+    state.loaded = true;
+    render();
+  }
+
+  async function persistPipsData() {
+    state.saveStatus = "saving";
+    render();
+    const k = monthStorageKey(state.year, state.month);
+    try {
+      await apiSet(k, JSON.stringify(state.pipsData));
+      state.saveStatus = "saved";
+    } catch (e) {
+      state.saveStatus = "error";
+    }
+    render();
+  }
+
+  async function persistGoal() {
+    try {
+      await apiSet("settings", JSON.stringify({ monthlyGoal: state.monthlyGoal }));
+    } catch (e) { /* non-critical */ }
+  }
+
+  function computeStats() {
+    const daysInMonth = getDaysInMonth(state.year, state.month);
+    let total = 0, wins = 0, losses = 0, best = -Infinity, worst = Infinity, tradingDays = 0;
+    for (let d = 1; d <= daysInMonth; d++) {
+      const v = state.pipsData[dayKey(state.year, state.month, d)];
+      if (v !== undefined && v !== null) {
+        total += v; tradingDays++;
+        if (v > 0) wins++;
+        if (v < 0) losses++;
+        if (v > best) best = v;
+        if (v < worst) worst = v;
+      }
+    }
+    const winRate = tradingDays > 0 ? Math.round((wins / tradingDays) * 100) : 0;
+    const goalPct = state.monthlyGoal > 0 ? Math.round((total / state.monthlyGoal) * 100) : 0;
+    return {
+      total, wins, losses,
+      best: best === -Infinity ? 0 : best,
+      worst: worst === Infinity ? 0 : worst,
+      winRate, tradingDays, goalPct,
+    };
+  }
+
+  function cellBg(v) {
+    if (v === undefined || v === null) return "transparent";
+    const i = Math.min(0.45 + Math.abs(v) / 900, 0.9);
+    if (v > 0) return `rgba(20,83,45,${i})`;
+    if (v < 0) return `rgba(96,24,22,${i})`;
+    return "rgba(255,255,255,0.03)";
+  }
+
+  function prevMonth() {
+    if (state.month === 0) { state.month = 11; state.year -= 1; } else { state.month -= 1; }
+    loadMonthData();
+  }
+  function nextMonth() {
+    if (state.month === 11) { state.month = 0; state.year += 1; } else { state.month += 1; }
+    loadMonthData();
+  }
+
+  function handleCellClick(day) {
+    if (state.viewMode === "preview" || isWeekend(state.year, state.month, day)) return;
+    const k = dayKey(state.year, state.month, day);
+    state.editingKey = k;
+    state.inputVal = (state.pipsData[k] !== undefined) ? String(state.pipsData[k]) : "";
+    render();
+    setTimeout(() => {
+      const inp = document.querySelector(`[data-input-key="${k}"]`);
+      if (inp) { inp.focus(); inp.select(); }
+    }, 0);
+  }
+
+  function commitEdit() {
+    if (!state.editingKey) return;
+    const trimmed = state.inputVal.trim();
+    if (trimmed !== "") {
+      const val = parseInt(trimmed, 10);
+      if (!isNaN(val)) {
+        state.pipsData[state.editingKey] = val;
+        persistPipsData();
+      }
+    } else {
+      delete state.pipsData[state.editingKey];
+      persistPipsData();
+    }
+    state.editingKey = null;
+    state.inputVal = "";
+    render();
+  }
+
+  function cancelEdit() {
+    state.editingKey = null;
+    state.inputVal = "";
+    render();
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function render() {
+    const daysInMonth = getDaysInMonth(state.year, state.month);
+    const firstDay = new Date(state.year, state.month, 1).getDay();
+    const stats = computeStats();
+    const goalCrushed = stats.total >= state.monthlyGoal && state.monthlyGoal > 0 && stats.tradingDays > 0;
+    const progressWidth = Math.min(stats.goalPct, 100);
+
+    const cells = [];
+    for (let i = 0; i < firstDay; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+    while (cells.length % 7 !== 0) cells.push(null);
+
+    let cellsHtml = "";
+    cells.forEach((day, i) => {
+      if (day === null) { cellsHtml += `<div class="cell empty"></div>`; return; }
+      const k = dayKey(state.year, state.month, day);
+      const v = state.pipsData[k];
+      const weekend = isWeekend(state.year, state.month, day);
+      const isEditing = state.editingKey === k;
+      const bg = cellBg(v);
+      const border = isEditing ? `2px solid ${GREEN_TEXT}` : "1px solid transparent";
+      const dayColor = weekend ? "#333" : (v !== undefined && v !== null) ? "#fff" : "#8a8a8a";
+      const clickAttr = (!weekend) ? `data-day="${day}"` : "";
+      const cursorClass = weekend ? "weekend" : "";
+
+      let innerHtml = "";
+      if (isEditing) {
+        innerHtml = `<input class="cell-input" data-input-key="${k}" value="${escapeHtml(state.inputVal)}" placeholder="±" inputmode="numeric" pattern="-?[0-9]*" />`;
+      } else if (v !== undefined && v !== null) {
+        const color = v > 0 ? GREEN_TEXT : v < 0 ? RED_TEXT : "#888";
+        innerHtml = `<span class="cell-value" style="color:${color}">${v > 0 ? "+" : ""}${v}</span>`;
+      } else if (state.viewMode === "edit" && !weekend) {
+        innerHtml = `<span class="cell-plus">+</span>`;
+      }
+
+      cellsHtml += `<div class="cell ${cursorClass}" style="background:${bg};border:${border}" ${clickAttr}>
+        <span class="cell-day" style="color:${dayColor}">${day}</span>
+        ${innerHtml}
+      </div>`;
+    });
+
+    let dayHeadersHtml = "";
+    DAYS_HEADER.forEach((d, i) => {
+      const wknd = (i === 0 || i === 6);
+      dayHeadersHtml += `<div class="day-header ${wknd ? 'weekend' : ''}">${d}</div>`;
+    });
+
+    root.innerHTML = `
+      <div class="wrap row-between" style="margin-bottom:4px;">
+        <div style="display:flex;align-items:baseline;">
+          <span class="topbar-title">Calendario</span>
+          <span class="save-status ${state.saveStatus === 'error' ? 'error' : ''}">
+            ${state.saveStatus === 'saving' ? 'salvataggio…' : state.saveStatus === 'saved' ? '✓ salvato' : state.saveStatus === 'error' ? 'errore salvataggio' : ''}
+          </span>
+        </div>
+        <div class="toggle-group">
+          <button class="toggle-btn ${state.viewMode === 'edit' ? 'active' : ''}" data-action="mode-edit">Modifica</button>
+          <button class="toggle-btn ${state.viewMode === 'preview' ? 'active' : ''}" data-action="mode-preview">Anteprima</button>
+        </div>
+      </div>
+
+      <div class="wrap month-nav">
+        <button class="nav-btn" data-action="prev-month">‹</button>
+        <span class="month-label">${MONTHS_IT[state.month]} ${state.year}</span>
+        <button class="nav-btn" data-action="next-month">›</button>
+      </div>
+
+      <div class="wrap card goal-card">
+        <div class="goal-header">
+          <span class="goal-label">🎯 Obiettivo mensile</span>
+          ${state.viewMode === 'edit' && !state.editingGoal ? `<button class="edit-goal-btn" data-action="edit-goal">✏️</button>` : ""}
+          ${state.editingGoal ? `
+            <div class="goal-input-row">
+              <input class="goal-input" id="goal-input-field" value="${escapeHtml(state.goalInput)}" inputmode="numeric" />
+              <button class="goal-ok-btn" data-action="save-goal">OK</button>
+            </div>
+          ` : ""}
+        </div>
+        <div class="goal-total-row">
+          <span class="goal-total" style="color:${stats.total >= 0 ? GREEN_TEXT : RED_TEXT}">${stats.total >= 0 ? "+" : ""}${stats.total} pips</span>
+          <span class="goal-of">di ${state.monthlyGoal.toLocaleString('it-IT')} pips</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" style="width:${progressWidth}%;background:${
+            goalCrushed ? `linear-gradient(90deg, ${GOLD}, #f0d060)` :
+            stats.total >= 0 ? `linear-gradient(90deg, #14532d, ${GREEN_TEXT})` :
+            `linear-gradient(90deg, #601816, ${RED_TEXT})`
+          }"></div>
+        </div>
+        ${goalCrushed ? `
+          <div class="crushed-banner">
+            <span class="crushed-emoji">🏆</span>
+            <div>
+              <div class="crushed-title">Obiettivo superato!</div>
+              <div class="crushed-sub">${stats.goalPct}% del target di ${state.monthlyGoal.toLocaleString('it-IT')} pips</div>
+            </div>
+          </div>
+        ` : ""}
+      </div>
+
+      <div class="wrap card calendar-card">
+        <div class="day-headers">${dayHeadersHtml}</div>
+        <div class="cells-grid" style="opacity:${state.loaded ? 1 : 0.35}">${cellsHtml}</div>
+      </div>
+
+      <div class="wrap stats-section">
+        <div class="stats-title">Il tuo mese</div>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-value" style="color:${stats.total >= 0 ? GREEN_TEXT : RED_TEXT}">${stats.total >= 0 ? "+" : ""}${stats.total} pips</div>
+            <div class="stat-label">P&amp;L</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-value" style="color:${stats.winRate >= 60 ? GREEN_TEXT : stats.winRate >= 40 ? GOLD : RED_TEXT}">${stats.winRate}%</div>
+            <div class="stat-label">Win rate</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-value" style="color:${GREEN_TEXT}">+${stats.best} pips</div>
+            <div class="stat-label">Best day</div>
+          </div>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-box small">
+            <div class="stat-value small" style="color:${GREEN_TEXT}">${stats.wins}</div>
+            <div class="stat-label small">Giorni verdi</div>
+          </div>
+          <div class="stat-box small">
+            <div class="stat-value small" style="color:${RED_TEXT}">${stats.losses}</div>
+            <div class="stat-label small">Giorni rossi</div>
+          </div>
+          <div class="stat-box small">
+            <div class="stat-value small" style="color:${RED_TEXT}">${stats.worst} pips</div>
+            <div class="stat-label small">Worst day</div>
+          </div>
+        </div>
+      </div>
+
+      ${state.viewMode === 'edit' ? `
+        <div class="hint">Tocca un giorno (Lun–Ven) per inserire i pips · <span class="hint-accent">Anteprima</span> per screenshottare</div>
+      ` : `
+        <div class="footer-tag">XAUUSD · FX FINANCE VIP · DATI REALI</div>
+      `}
+    `;
+
+    attachEvents();
+  }
+
+  function attachEvents() {
+    root.querySelectorAll('[data-action="mode-edit"]').forEach(el => el.onclick = () => { state.viewMode = "edit"; render(); });
+    root.querySelectorAll('[data-action="mode-preview"]').forEach(el => el.onclick = () => { state.viewMode = "preview"; render(); });
+    root.querySelectorAll('[data-action="prev-month"]').forEach(el => el.onclick = prevMonth);
+    root.querySelectorAll('[data-action="next-month"]').forEach(el => el.onclick = nextMonth);
+    root.querySelectorAll('[data-action="edit-goal"]').forEach(el => el.onclick = () => {
+      state.editingGoal = true;
+      state.goalInput = String(state.monthlyGoal);
+      render();
+      setTimeout(() => {
+        const inp = document.getElementById("goal-input-field");
+        if (inp) { inp.focus(); inp.select(); }
+      }, 0);
+    });
+    root.querySelectorAll('[data-action="save-goal"]').forEach(el => el.onclick = () => {
+      const inp = document.getElementById("goal-input-field");
+      const val = parseInt(inp ? inp.value : state.goalInput, 10) || 10000;
+      state.monthlyGoal = val;
+      state.editingGoal = false;
+      persistGoal();
+      render();
+    });
+    const goalInputField = document.getElementById("goal-input-field");
+    if (goalInputField) {
+      goalInputField.oninput = (e) => { state.goalInput = e.target.value; };
+      goalInputField.onkeydown = (e) => {
+        if (e.key === "Enter") {
+          const val = parseInt(e.target.value, 10) || 10000;
+          state.monthlyGoal = val;
+          state.editingGoal = false;
+          persistGoal();
+          render();
+        }
+      };
+    }
+    root.querySelectorAll('.cell[data-day]').forEach(el => {
+      el.onclick = () => handleCellClick(parseInt(el.getAttribute('data-day'), 10));
+    });
+    const editingInput = root.querySelector('.cell-input');
+    if (editingInput) {
+      editingInput.oninput = (e) => { state.inputVal = e.target.value; };
+      editingInput.onkeydown = (e) => {
+        if (e.key === "Enter") commitEdit();
+        if (e.key === "Escape") cancelEdit();
+      };
+      editingInput.onblur = () => commitEdit();
+    }
+  }
+
+  // Init
+  (async function init() {
+    render();
+    await loadGoal();
+    await loadMonthData();
+  })();
+})();
+</script>
+</body>
+</html>
