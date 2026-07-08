@@ -2,6 +2,19 @@
 // Store unico "pips-calendar" con chiavi tipo "pips-month:2026-07" e "settings".
 const { getStore } = require("@netlify/blobs");
 
+function getPipsStore() {
+  // Configurazione esplicita: più affidabile del rilevamento automatico,
+  // soprattutto per siti collegati dopo un deploy manuale (Netlify Drop).
+  const siteID = process.env.BLOBS_SITE_ID;
+  const token = process.env.BLOBS_TOKEN;
+
+  if (siteID && token) {
+    return getStore({ name: "pips-calendar", siteID, token });
+  }
+  // Fallback al rilevamento automatico (funziona su alcuni setup standard)
+  return getStore("pips-calendar");
+}
+
 exports.handler = async (event) => {
   const headers = {
     "Content-Type": "application/json",
@@ -14,7 +27,12 @@ exports.handler = async (event) => {
     return { statusCode: 204, headers, body: "" };
   }
 
-  const store = getStore("pips-calendar");
+  let store;
+  try {
+    store = getPipsStore();
+  } catch (err) {
+    return { statusCode: 500, headers, body: JSON.stringify({ error: "Store init failed: " + String(err) }) };
+  }
 
   try {
     if (event.httpMethod === "GET") {
