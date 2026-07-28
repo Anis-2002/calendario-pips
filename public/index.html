@@ -23,8 +23,13 @@
   .wrap { width: 100%; max-width: 420px; }
   .row-between { display: flex; align-items: center; justify-content: space-between; }
   .topbar-title { font-size: 22px; font-weight: 700; color: #fff; letter-spacing: -0.5px; }
-  .save-status { font-size: 10px; color: #444; font-weight: 500; margin-left: 8px; }
-  .save-status.error { color: #f0564d; }
+  .sync-status { font-size: 10px; color: #444; font-weight: 500; margin-left: 8px; }
+  .sync-status.error { color: #f0564d; }
+  .refresh-btn {
+    background: none; border: none; color: #555; cursor: pointer;
+    font-size: 13px; padding: 0 6px; font-family: inherit; line-height: 1;
+  }
+  .refresh-btn:disabled { opacity: 0.4; cursor: default; }
   .toggle-group { display: flex; gap: 3px; background: #1a1a1a; border-radius: 8px; padding: 3px; }
   .toggle-btn {
     padding: 5px 14px; border-radius: 6px; border: none; cursor: pointer;
@@ -69,26 +74,18 @@
   .cell {
     aspect-ratio: 1; border-radius: 8px; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 1px; border: 1px solid transparent;
-    transition: background 0.2s; cursor: pointer;
+    transition: background 0.2s;
   }
-  .cell.weekend, .cell.empty { cursor: default; }
   .cell-day { font-size: 14px; font-weight: 600; line-height: 1.1; }
   .cell-value { font-size: 12px; font-weight: 700; line-height: 1.1; }
-  .cell-plus { font-size: 13px; color: #1e1e1e; line-height: 1; }
-  .cell-input {
-    width: 60%; background: transparent; border: none; border-bottom: 1px solid #34d17f;
-    color: #fff; font-size: 12px; text-align: center; outline: none; padding: 0;
-    font-weight: 700; font-family: inherit;
+  .cell-live-dot {
+    width: 4px; height: 4px; border-radius: 50%; background: #d4a846;
+    margin-top: 2px; animation: pulse 2s ease-in-out infinite;
   }
-  .cell-edit-row { display: flex; align-items: center; justify-content: center; gap: 3px; width: 100%; }
-  .sign-toggle-btn {
-    background: rgba(255,255,255,0.08); border: none; border-radius: 4px;
-    color: #ccc; font-size: 11px; font-weight: 700; cursor: pointer;
-    width: 18px; height: 18px; line-height: 1; padding: 0; flex-shrink: 0;
-    font-family: inherit; display: flex; align-items: center; justify-content: center;
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+  @media (prefers-reduced-motion: reduce) {
+    .cell-live-dot { animation: none; }
   }
-  .sign-toggle-btn.negative { color: #f0564d; background: rgba(240,86,77,0.15); }
-  .sign-toggle-btn.positive { color: #34d17f; background: rgba(52,209,127,0.15); }
   .stats-section { width: 100%; margin-bottom: 14px; }
   .stats-title {
     font-size: 11px; color: #444; font-weight: 700; text-transform: uppercase;
@@ -103,7 +100,7 @@
   .stat-label { font-size: 11px; color: #555; font-weight: 500; }
   .stat-label.small { font-size: 10px; }
   .hint { font-size: 11px; color: #333; text-align: center; max-width: 320px; line-height: 1.6; }
-  .hint-accent { color: #34d17f; }
+  .hint-dot { color: #d4a846; }
   .footer-tag { font-size: 10px; color: #222; text-align: center; margin-top: 4px; letter-spacing: 1px; }
 </style>
 </head>
@@ -117,39 +114,46 @@
   const GREEN_TEXT = "#34d17f";
   const RED_TEXT = "#f0564d";
   const GOLD = "#d4a846";
-  const API_URL = "/api/pips-data";
+
+  // Impostazioni (obiettivo mensile): resta su Netlify Blobs, come prima.
+  const SETTINGS_API = "/api/pips-data";
+  // Pips: proxy verso il bot. Se il primo percorso non esiste (dipende da come è
+  // configurato il routing del sito), si ritenta su quello interno di Netlify.
+  const BOT_API_PATHS = ["/api/bot-pips", "/.netlify/functions/bot-pips"];
+  const REFRESH_MS = 90000;
 
   const today = new Date();
   let state = {
     month: today.getMonth(),
     year: today.getFullYear(),
-    pipsData: {},
-    editingKey: null,
-    inputVal: "",
+    pipsData: {},        // "AAAA-MM-GG" -> pips
+    activeDays: {},      // "AAAA-MM-GG" -> true se un'operazione di quel giorno è ancora aperta
     viewMode: "edit",
     monthlyGoal: 10000,
     editingGoal: false,
     goalInput: "10000",
     loaded: false,
-    saveStatus: "idle",
+    syncStatus: "idle",  // idle | loading | ok | error
+    lastSync: null,
   };
 
   const root = document.getElementById("app-root");
+  let refreshTimer = null;
 
   function getDaysInMonth(y, m) { return new Date(y, m + 1, 0).getDate(); }
   function dayKey(y, m, d) { return `${y}-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`; }
   function isWeekend(y, m, d) { const wd = new Date(y, m, d).getDay(); return wd === 0 || wd === 6; }
-  function monthStorageKey(y, m) { return `pips-month:${y}-${String(m+1).padStart(2,"0")}`; }
+  function monthParam(y, m) { return `${y}-${String(m+1).padStart(2,"0")}`; }
 
-  // --- API helpers: talk to the Netlify Function backed by Netlify Blobs ---
+  // --- Impostazioni ---
   async function apiGet(key) {
-    const res = await fetch(`${API_URL}?key=${encodeURIComponent(key)}`);
+    const res = await fetch(`${SETTINGS_API}?key=${encodeURIComponent(key)}`);
     if (!res.ok) throw new Error("API GET failed");
     const data = await res.json();
-    return data.value; // string or null
+    return data.value;
   }
   async function apiSet(key, value) {
-    const res = await fetch(API_URL, {
+    const res = await fetch(SETTINGS_API, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ key, value }),
@@ -168,40 +172,69 @@
           state.goalInput = String(parsed.monthlyGoal);
         }
       }
-    } catch (e) { /* no settings yet, keep default */ }
-  }
-
-  async function loadMonthData() {
-    state.loaded = false;
-    render();
-    const k = monthStorageKey(state.year, state.month);
-    try {
-      const value = await apiGet(k);
-      state.pipsData = value ? JSON.parse(value) : {};
-    } catch (e) {
-      state.pipsData = {};
-    }
-    state.loaded = true;
-    render();
-  }
-
-  async function persistPipsData() {
-    state.saveStatus = "saving";
-    render();
-    const k = monthStorageKey(state.year, state.month);
-    try {
-      await apiSet(k, JSON.stringify(state.pipsData));
-      state.saveStatus = "saved";
-    } catch (e) {
-      state.saveStatus = "error";
-    }
-    render();
+    } catch (e) { /* nessuna impostazione salvata: resta il default */ }
   }
 
   async function persistGoal() {
     try {
       await apiSet("settings", JSON.stringify({ monthlyGoal: state.monthlyGoal }));
-    } catch (e) { /* non-critical */ }
+    } catch (e) { /* non critico */ }
+  }
+
+  // --- Dati dal bot ---
+  async function fetchFromBot(month) {
+    let lastError = null;
+    for (let i = 0; i < BOT_API_PATHS.length; i++) {
+      const path = BOT_API_PATHS[i];
+      try {
+        const res = await fetch(`${path}?month=${encodeURIComponent(month)}`);
+        if (res.status === 404 && i < BOT_API_PATHS.length - 1) continue;
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError || new Error("nessuna risposta");
+  }
+
+  async function loadMonthData(options) {
+    const silent = options && options.silent;
+    if (!silent) state.loaded = false;
+    state.syncStatus = "loading";
+    render();
+
+    const requested = monthParam(state.year, state.month);
+    try {
+      const data = await fetchFromBot(requested);
+      // Se nel frattempo si è cambiato mese, questa risposta è vecchia: si scarta.
+      if (requested !== monthParam(state.year, state.month)) return;
+
+      const pips = {};
+      const active = {};
+      Object.entries(data.days || {}).forEach(([key, entry]) => {
+        pips[key] = entry.pips;
+        if (entry.active) active[key] = true;
+      });
+      state.pipsData = pips;
+      state.activeDays = active;
+      state.syncStatus = "ok";
+      state.lastSync = new Date();
+    } catch (e) {
+      state.syncStatus = "error";
+      // In refresh silenzioso si tengono a schermo gli ultimi numeri buoni:
+      // un calendario che si svuota per un timeout è peggio di uno leggermente vecchio.
+      if (!silent) { state.pipsData = {}; state.activeDays = {}; }
+    }
+    state.loaded = true;
+    render();
+  }
+
+  function scheduleRefresh() {
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = setInterval(() => {
+      if (document.visibilityState === "visible") loadMonthData({ silent: true });
+    }, REFRESH_MS);
   }
 
   function computeStats() {
@@ -244,44 +277,19 @@
     loadMonthData();
   }
 
-  function handleCellClick(day) {
-    if (state.viewMode === "preview" || isWeekend(state.year, state.month, day)) return;
-    const k = dayKey(state.year, state.month, day);
-    state.editingKey = k;
-    state.inputVal = (state.pipsData[k] !== undefined) ? String(state.pipsData[k]) : "";
-    render();
-    setTimeout(() => {
-      const inp = document.querySelector(`[data-input-key="${k}"]`);
-      if (inp) { inp.focus(); inp.select(); }
-    }, 0);
-  }
-
-  function commitEdit() {
-    if (!state.editingKey) return;
-    const trimmed = state.inputVal.trim();
-    if (trimmed !== "") {
-      const val = parseInt(trimmed, 10);
-      if (!isNaN(val)) {
-        state.pipsData[state.editingKey] = val;
-        persistPipsData();
-      }
-    } else {
-      delete state.pipsData[state.editingKey];
-      persistPipsData();
-    }
-    state.editingKey = null;
-    state.inputVal = "";
-    render();
-  }
-
-  function cancelEdit() {
-    state.editingKey = null;
-    state.inputVal = "";
-    render();
-  }
-
   function escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function syncLabel() {
+    if (state.syncStatus === "loading") return "aggiorno…";
+    if (state.syncStatus === "error") return "bot non raggiungibile";
+    if (state.syncStatus === "ok" && state.lastSync) {
+      const hh = String(state.lastSync.getHours()).padStart(2, "0");
+      const mm = String(state.lastSync.getMinutes()).padStart(2, "0");
+      return `aggiornato ${hh}:${mm}`;
+    }
+    return "";
   }
 
   function render() {
@@ -290,6 +298,7 @@
     const stats = computeStats();
     const goalCrushed = stats.total >= state.monthlyGoal && state.monthlyGoal > 0 && stats.tradingDays > 0;
     const progressWidth = Math.min(stats.goalPct, 100);
+    const hasLiveDay = Object.keys(state.activeDays).length > 0;
 
     const cells = [];
     for (let i = 0; i < firstDay; i++) cells.push(null);
@@ -297,34 +306,22 @@
     while (cells.length % 7 !== 0) cells.push(null);
 
     let cellsHtml = "";
-    cells.forEach((day, i) => {
-      if (day === null) { cellsHtml += `<div class="cell empty"></div>`; return; }
+    cells.forEach((day) => {
+      if (day === null) { cellsHtml += `<div class="cell"></div>`; return; }
       const k = dayKey(state.year, state.month, day);
       const v = state.pipsData[k];
       const weekend = isWeekend(state.year, state.month, day);
-      const isEditing = state.editingKey === k;
       const bg = cellBg(v);
-      const border = isEditing ? `2px solid ${GREEN_TEXT}` : "1px solid transparent";
       const dayColor = weekend ? "#333" : (v !== undefined && v !== null) ? "#fff" : "#8a8a8a";
-      const clickAttr = (!weekend) ? `data-day="${day}"` : "";
-      const cursorClass = weekend ? "weekend" : "";
 
       let innerHtml = "";
-      if (isEditing) {
-        const isNeg = state.inputVal.trim().startsWith("-");
-        const signClass = isNeg ? "negative" : (state.inputVal.trim() !== "" ? "positive" : "");
-        innerHtml = `<div class="cell-edit-row">
-          <button type="button" class="sign-toggle-btn ${signClass}" data-toggle-sign="${k}">${isNeg ? "−" : "+"}</button>
-          <input class="cell-input" data-input-key="${k}" value="${escapeHtml(state.inputVal.replace(/^-/, ""))}" placeholder="0" inputmode="numeric" pattern="[0-9]*" />
-        </div>`;
-      } else if (v !== undefined && v !== null) {
+      if (v !== undefined && v !== null) {
         const color = v > 0 ? GREEN_TEXT : v < 0 ? RED_TEXT : "#888";
         innerHtml = `<span class="cell-value" style="color:${color}">${v > 0 ? "+" : ""}${v}</span>`;
-      } else if (state.viewMode === "edit" && !weekend) {
-        innerHtml = `<span class="cell-plus">+</span>`;
+        if (state.activeDays[k]) innerHtml += `<span class="cell-live-dot"></span>`;
       }
 
-      cellsHtml += `<div class="cell ${cursorClass}" style="background:${bg};border:${border}" ${clickAttr}>
+      cellsHtml += `<div class="cell" style="background:${bg}">
         <span class="cell-day" style="color:${dayColor}">${day}</span>
         ${innerHtml}
       </div>`;
@@ -338,11 +335,12 @@
 
     root.innerHTML = `
       <div class="wrap row-between" style="margin-bottom:4px;">
-        <div style="display:flex;align-items:baseline;">
+        <div style="display:flex;align-items:center;">
           <span class="topbar-title">Calendario</span>
-          <span class="save-status ${state.saveStatus === 'error' ? 'error' : ''}">
-            ${state.saveStatus === 'saving' ? 'salvataggio…' : state.saveStatus === 'saved' ? '✓ salvato' : state.saveStatus === 'error' ? 'errore salvataggio' : ''}
-          </span>
+          ${state.viewMode === 'edit' ? `
+            <span class="sync-status ${state.syncStatus === 'error' ? 'error' : ''}">${syncLabel()}</span>
+            <button class="refresh-btn" data-action="refresh" ${state.syncStatus === 'loading' ? 'disabled' : ''} title="Aggiorna adesso">↻</button>
+          ` : ""}
         </div>
         <div class="toggle-group">
           <button class="toggle-btn ${state.viewMode === 'edit' ? 'active' : ''}" data-action="mode-edit">Modifica</button>
@@ -427,7 +425,13 @@
       </div>
 
       ${state.viewMode === 'edit' ? `
-        <div class="hint">Tocca un giorno (Lun–Ven) per inserire i pips · <span class="hint-accent">Anteprima</span> per screenshottare</div>
+        <div class="hint">
+          ${state.syncStatus === 'error'
+            ? "Il bot non risponde. I numeri tornano da soli appena è di nuovo online."
+            : hasLiveDay
+              ? `<span class="hint-dot">●</span> Il punto oro segna i giorni con operazioni ancora aperte: quel totale può ancora salire.`
+              : "I numeri arrivano dal bot della sala e si aggiornano da soli."}
+        </div>
       ` : `
         <div class="footer-tag">XAUUSD · FX FINANCE VIP · DATI REALI</div>
       `}
@@ -441,6 +445,7 @@
     root.querySelectorAll('[data-action="mode-preview"]').forEach(el => el.onclick = () => { state.viewMode = "preview"; render(); });
     root.querySelectorAll('[data-action="prev-month"]').forEach(el => el.onclick = prevMonth);
     root.querySelectorAll('[data-action="next-month"]').forEach(el => el.onclick = nextMonth);
+    root.querySelectorAll('[data-action="refresh"]').forEach(el => el.onclick = () => loadMonthData({ silent: true }));
     root.querySelectorAll('[data-action="edit-goal"]').forEach(el => el.onclick = () => {
       state.editingGoal = true;
       state.goalInput = String(state.monthlyGoal);
@@ -471,54 +476,18 @@
         }
       };
     }
-    root.querySelectorAll('.cell[data-day]').forEach(el => {
-      el.onclick = () => handleCellClick(parseInt(el.getAttribute('data-day'), 10));
-    });
-    const signToggleBtn = root.querySelector('[data-toggle-sign]');
-    if (signToggleBtn) {
-      // Prevent the input from blurring (and committing) when tapping the toggle button
-      signToggleBtn.onmousedown = (e) => e.preventDefault();
-      signToggleBtn.ontouchstart = (e) => e.preventDefault();
-      signToggleBtn.onclick = () => {
-        const digits = state.inputVal.replace(/^-/, "");
-        const isNeg = state.inputVal.trim().startsWith("-");
-        state.inputVal = isNeg ? digits : ("-" + digits);
-        render();
-        const k = signToggleBtn.getAttribute('data-toggle-sign');
-        const inp = document.querySelector(`[data-input-key="${k}"]`);
-        if (inp) { inp.focus(); const len = inp.value.length; inp.setSelectionRange(len, len); }
-      };
-    }
-    const editingInput = root.querySelector('.cell-input');
-    if (editingInput) {
-      editingInput.oninput = (e) => {
-        const isNeg = state.inputVal.trim().startsWith("-");
-        const digits = e.target.value.replace(/[^0-9]/g, "");
-        state.inputVal = isNeg ? ("-" + digits) : digits;
-      };
-      editingInput.onkeydown = (e) => {
-        if (e.key === "Enter") commitEdit();
-        if (e.key === "Escape") cancelEdit();
-        if (e.key === "-" || e.key === "Subtract") {
-          e.preventDefault();
-          const digits = state.inputVal.replace(/^-/, "");
-          const isNeg = state.inputVal.trim().startsWith("-");
-          state.inputVal = isNeg ? digits : ("-" + digits);
-          render();
-          const k = editingInput.getAttribute('data-input-key');
-          const inp = document.querySelector(`[data-input-key="${k}"]`);
-          if (inp) { inp.focus(); const len = inp.value.length; inp.setSelectionRange(len, len); }
-        }
-      };
-      editingInput.onblur = () => commitEdit();
-    }
   }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && state.loaded) loadMonthData({ silent: true });
+  });
 
   // Init
   (async function init() {
     render();
     await loadGoal();
     await loadMonthData();
+    scheduleRefresh();
   })();
 })();
 </script>
